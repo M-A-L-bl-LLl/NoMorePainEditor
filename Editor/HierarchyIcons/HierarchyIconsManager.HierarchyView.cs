@@ -11,19 +11,115 @@ namespace NoMorePain.Editor
     internal static partial class HierarchyIconsManager
     {
         private static readonly Dictionary<HierarchyViewItem, ViewRow> ViewRows = new();
+        private static HierarchyWindow _pointerWindow;
+        private static HierarchyView _pointerView;
+        private static Vector2 _pointerPosition;
 
         private static void RegisterHierarchyView()
         {
             HierarchyWindow.BindViewItem += BindViewRow;
             HierarchyWindow.UnbindViewItem += UnbindViewRow;
-            HierarchyWindow.BindView += (_, view) => view.RegisterCallback<KeyUpEvent>(HandleViewKeyUp);
-            HierarchyWindow.UnbindView += (_, view) => view.UnregisterCallback<KeyUpEvent>(HandleViewKeyUp);
+            HierarchyWindow.BindView += BindPreviewEvents;
+            HierarchyWindow.UnbindView += UnbindPreviewEvents;
+            EditorApplication.modifierKeysChanged += HandleModifierKeysChanged;
+            EditorApplication.focusChanged += focused =>
+            {
+                if (!focused)
+                    ForgetPreviewPointer();
+            };
+        }
+
+        private static void BindPreviewEvents(HierarchyWindow window, HierarchyView view)
+        {
+            view.RegisterCallback<PointerMoveEvent, HierarchyWindow>(HandlePreviewPointerMove, window, TrickleDown.TrickleDown);
+            view.RegisterCallback<PointerEnterEvent, HierarchyWindow>(HandlePreviewPointerEnter, window);
+            view.RegisterCallback<PointerLeaveEvent>(HandlePreviewPointerLeave);
+            window.rootVisualElement.RegisterCallback<KeyDownEvent>(HandleViewKeyDown, TrickleDown.TrickleDown);
+            window.rootVisualElement.RegisterCallback<KeyUpEvent>(HandleViewKeyUp, TrickleDown.TrickleDown);
+        }
+
+        private static void UnbindPreviewEvents(HierarchyWindow window, HierarchyView view)
+        {
+            view.UnregisterCallback<PointerMoveEvent, HierarchyWindow>(HandlePreviewPointerMove, TrickleDown.TrickleDown);
+            view.UnregisterCallback<PointerEnterEvent, HierarchyWindow>(HandlePreviewPointerEnter);
+            view.UnregisterCallback<PointerLeaveEvent>(HandlePreviewPointerLeave);
+            window.rootVisualElement.UnregisterCallback<KeyDownEvent>(HandleViewKeyDown, TrickleDown.TrickleDown);
+            window.rootVisualElement.UnregisterCallback<KeyUpEvent>(HandleViewKeyUp, TrickleDown.TrickleDown);
+            if (_pointerView == view)
+                ForgetPreviewPointer();
+        }
+
+        private static void HandlePreviewPointerMove(PointerMoveEvent evt, HierarchyWindow window)
+            => TrackPreviewPointer(window, (HierarchyView)evt.currentTarget, evt.position, evt.altKey, evt.target as VisualElement);
+
+        private static void HandlePreviewPointerEnter(PointerEnterEvent evt, HierarchyWindow window)
+            => TrackPreviewPointer(window, (HierarchyView)evt.currentTarget, evt.position, evt.altKey, null);
+
+        private static void TrackPreviewPointer(HierarchyWindow window, HierarchyView view, Vector2 point, bool alt, VisualElement target)
+        {
+            _pointerWindow = window;
+            _pointerView = view;
+            _pointerPosition = point;
+            UpdateHoveredPreview(alt, target);
+        }
+
+        private static void HandlePreviewPointerLeave(PointerLeaveEvent evt)
+        {
+            if (evt.target == _pointerView)
+                ForgetPreviewPointer();
+        }
+
+        private static void ForgetPreviewPointer()
+        {
+            _pointerWindow = null;
+            _pointerView = null;
+            HierarchyHoverPreviewWindow.HideIfShown();
+        }
+
+        private static void UpdateHoveredPreview(bool alt, VisualElement target = null)
+        {
+            if (alt && _pointerWindow != null && NMPSettings.HierarchyHoverPreview)
+            {
+                target ??= _pointerView.panel?.Pick(_pointerPosition);
+                for (var element = target; element != null && element != _pointerView; element = element.parent)
+                {
+                    var item = element as HierarchyViewItem;
+                    if (item == null && element.ClassListContains(MultiColumnController.rowContainerUssClassName))
+                        item = element.Q<HierarchyViewItem>();
+
+                    if (item?.Handler is HierarchyGameObjectHandler handler)
+                    {
+                        var go = handler.GetGameObject(item.Node);
+                        HierarchyHoverPreviewWindow.HandleHierarchyPointer(
+                            go, _pointerWindow.position.position + _pointerPosition, _pointerWindow);
+                        return;
+                    }
+                }
+            }
+
+            HierarchyHoverPreviewWindow.HideIfShown();
+        }
+
+        private static bool IsAltKey(KeyCode key) => key == KeyCode.LeftAlt || key == KeyCode.RightAlt;
+
+        private static void HandleViewKeyDown(KeyDownEvent evt)
+        {
+            if (IsAltKey(evt.keyCode))
+                UpdateHoveredPreview(true);
         }
 
         private static void HandleViewKeyUp(KeyUpEvent evt)
         {
-            if (!evt.altKey || evt.keyCode == KeyCode.LeftAlt || evt.keyCode == KeyCode.RightAlt)
-                HierarchyHoverPreviewWindow.HideIfShown();
+            if (IsAltKey(evt.keyCode))
+                UpdateHoveredPreview(evt.altKey);
+        }
+
+        private static void HandleModifierKeysChanged()
+        {
+            var evt = Event.current;
+            if (evt != null && IsAltKey(evt.keyCode)
+                && (evt.type == EventType.KeyDown || evt.type == EventType.KeyUp))
+                UpdateHoveredPreview(evt.type == EventType.KeyDown || evt.alt);
         }
 
         private static void BindViewRow(HierarchyWindow window, HierarchyView view, HierarchyViewItem item)
@@ -56,6 +152,7 @@ namespace NoMorePain.Editor
         private sealed class ViewRow
         {
             private const float ActiveToggleSlotWidth = 18f;
+            private static readonly string FrozenCellClass = MultiColumnController.cellUssClassName + "--frozen";
 
             private readonly HierarchyWindow _window;
             private readonly HierarchyView _view;
@@ -64,15 +161,17 @@ namespace NoMorePain.Editor
             private readonly StyleBackground _nativeIcon;
             private readonly StyleEnum<FontStyle> _nativeFont;
             private readonly StyleLength _nativePaddingLeft;
-            private readonly VisualElement _decoration;
             private readonly Toggle _active;
             private readonly VisualElement _right;
             private readonly Label _tag;
             private readonly Label _layer;
             private readonly Button[] _buttons = new Button[MaxRightIcons];
             private readonly Image[] _images = new Image[MaxRightIcons];
+            private readonly List<VisualElement> _frozenCells = new();
 
             private RightIcon[] _icons;
+            private VisualElement _decorationHost;
+            private Color _rowTint;
             private bool _folder;
             private bool _hovered;
             private Color _accent;
@@ -87,11 +186,7 @@ namespace NoMorePain.Editor
                 _nativeFont = item.Name.style.unityFontStyleAndWeight;
                 _nativePaddingLeft = item.style.paddingLeft;
 
-                _decoration = new VisualElement { name = "nmp-hierarchy-decoration", pickingMode = PickingMode.Ignore };
-                _decoration.style.position = Position.Absolute;
-                _decoration.style.left = _decoration.style.right = _decoration.style.top = _decoration.style.bottom = 0;
-                _decoration.generateVisualContent += DrawLinesAndAccent;
-                item.Insert(0, _decoration);
+                UpdateDecorationHost();
 
                 _active = new Toggle { name = "nmp-hierarchy-active", tooltip = "Toggle GameObject active" };
                 _active.style.position = Position.Absolute;
@@ -119,7 +214,6 @@ namespace NoMorePain.Editor
                 item.RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);
                 item.Name.RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);
                 item.RegisterCallback<PointerEnterEvent>(OnPointerEnter);
-                item.RegisterCallback<PointerMoveEvent>(OnPointerMove);
                 item.RegisterCallback<PointerLeaveEvent>(OnPointerLeave);
                 item.RegisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
             }
@@ -142,12 +236,12 @@ namespace NoMorePain.Editor
                 _item.Name.style.unityFontStyleAndWeight = highlighted
                     ? new StyleEnum<FontStyle>(FontStyle.Bold)
                     : _nativeFont;
-                _decoration.style.backgroundColor = highlighted
+                _rowTint = highlighted
                     ? new Color(_accent.r, _accent.g, _accent.b, 0.30f)
                     : NMPSettings.HierarchyZebra && (_view.ViewModel.IndexOf(_item.Node) & 1) != 0
                         ? Theme.ZebraStripe
                         : Color.clear;
-                _decoration.MarkDirtyRepaint();
+                RepaintDecoration();
 
                 _active.SetValueWithoutNotify(_go.activeSelf);
                 bool showActivation = NMPSettings.HierarchyActiveToggle;
@@ -176,16 +270,14 @@ namespace NoMorePain.Editor
                 _item.UnregisterCallback<GeometryChangedEvent>(OnGeometryChanged);
                 _item.Name.UnregisterCallback<GeometryChangedEvent>(OnGeometryChanged);
                 _item.UnregisterCallback<PointerEnterEvent>(OnPointerEnter);
-                _item.UnregisterCallback<PointerMoveEvent>(OnPointerMove);
                 _item.UnregisterCallback<PointerLeaveEvent>(OnPointerLeave);
                 _item.UnregisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
                 _item.Icon.style.backgroundImage = _nativeIcon;
                 _item.Name.style.unityFontStyleAndWeight = _nativeFont;
                 _item.style.paddingLeft = _nativePaddingLeft;
-                _decoration.RemoveFromHierarchy();
+                RemoveDecoration();
                 _right.RemoveFromHierarchy();
                 _active.RemoveFromHierarchy();
-                HierarchyHoverPreviewWindow.HideFor(_go);
             }
 
             private void ArrangeControls()
@@ -244,23 +336,90 @@ namespace NoMorePain.Editor
                     ComponentQuickEditWindow.Open(component, _window.position.position + _buttons[index].worldBound.center);
             }
 
-            private void DrawLinesAndAccent(MeshGenerationContext context)
+            private void UpdateDecorationHost()
+            {
+                var host = (VisualElement)_item;
+                for (var ancestor = _item.parent; ancestor != null && ancestor != _view; ancestor = ancestor.parent)
+                {
+                    if (!ancestor.ClassListContains(MultiColumnController.rowContainerUssClassName))
+                        continue;
+
+                    host = ancestor;
+                    break;
+                }
+
+                if (_decorationHost == host)
+                    return;
+
+                RemoveDecoration();
+                _decorationHost = host;
+                // Draw behind the columns without altering the virtualized row's children.
+                host.generateVisualContent += DrawDecoration;
+                foreach (var child in host.Children())
+                {
+                    if (!child.ClassListContains(FrozenCellClass))
+                        continue;
+
+                    // Frozen columns paint an opaque background over the row background.
+                    child.generateVisualContent += DrawFrozenCellTint;
+                    _frozenCells.Add(child);
+                }
+                RepaintDecoration();
+            }
+
+            private void RemoveDecoration()
+            {
+                if (_decorationHost == null)
+                    return;
+
+                _decorationHost.generateVisualContent -= DrawDecoration;
+                foreach (var cell in _frozenCells)
+                    cell.generateVisualContent -= DrawFrozenCellTint;
+                RepaintDecoration();
+                _frozenCells.Clear();
+                _decorationHost = null;
+            }
+
+            private void RepaintDecoration()
+            {
+                _decorationHost.MarkDirtyRepaint();
+                foreach (var cell in _frozenCells)
+                    cell.MarkDirtyRepaint();
+            }
+
+            private static void FillDecoration(Painter2D painter, Rect rect, Color color)
+            {
+                painter.fillColor = color;
+                painter.BeginPath();
+                painter.MoveTo(rect.min);
+                painter.LineTo(new Vector2(rect.xMax, rect.yMin));
+                painter.LineTo(rect.max);
+                painter.LineTo(new Vector2(rect.xMin, rect.yMax));
+                painter.ClosePath();
+                painter.Fill();
+            }
+
+            private void DrawFrozenCellTint(MeshGenerationContext context)
+            {
+                var cell = context.visualElement;
+                if (_rowTint.a > 0 && cell.resolvedStyle.backgroundColor.a > 0)
+                    FillDecoration(context.painter2D, new Rect(Vector2.zero, cell.layout.size), _rowTint);
+            }
+
+            private void DrawDecoration(MeshGenerationContext context)
             {
                 if (_go == null)
                     return;
 
                 var painter = context.painter2D;
-                float height = _decoration.layout.height;
+                var rowRect = new Rect(Vector2.zero, _decorationHost.layout.size);
+                if (_rowTint.a > 0f)
+                    FillDecoration(painter, rowRect, _rowTint);
+
                 if (_accent.a > 0)
                 {
-                    painter.fillColor = new Color(_accent.r, _accent.g, _accent.b, 1);
-                    painter.BeginPath();
-                    painter.MoveTo(Vector2.zero);
-                    painter.LineTo(new Vector2(4, 0));
-                    painter.LineTo(new Vector2(4, height));
-                    painter.LineTo(new Vector2(0, height));
-                    painter.ClosePath();
-                    painter.Fill();
+                    var stripe = new Rect(rowRect.x, rowRect.y, 4f, rowRect.height);
+                    FillDecoration(painter, stripe, new Color(_accent.r, _accent.g, _accent.b, 1));
                 }
 
                 if (!NMPSettings.HierarchyTreeLines)
@@ -268,8 +427,8 @@ namespace NoMorePain.Editor
 
                 painter.strokeColor = Theme.TreeLine;
                 painter.lineWidth = 1;
-                float middle = height * 0.5f;
-                float x = _decoration.WorldToLocal(_item.Icon.worldBound.position).x - IndentWidth - 5;
+                float middle = rowRect.center.y;
+                float x = _decorationHost.WorldToLocal(_item.Icon.worldBound.position).x - IndentWidth - 5;
                 bool current = true;
                 for (var node = _go.transform; node.parent != null; node = node.parent)
                 {
@@ -277,8 +436,8 @@ namespace NoMorePain.Editor
                     if (current || !last)
                     {
                         painter.BeginPath();
-                        painter.MoveTo(new Vector2(x, 0));
-                        painter.LineTo(new Vector2(x, last ? middle : height));
+                        painter.MoveTo(new Vector2(x, rowRect.yMin));
+                        painter.LineTo(new Vector2(x, last ? middle : rowRect.yMax));
                         if (current)
                         {
                             painter.MoveTo(new Vector2(x, middle));
@@ -294,7 +453,8 @@ namespace NoMorePain.Editor
             private void OnGeometryChanged(GeometryChangedEvent evt)
             {
                 ArrangeControls();
-                _decoration.MarkDirtyRepaint();
+                UpdateDecorationHost();
+                RepaintDecoration();
             }
 
             private void OnActiveChanged(ChangeEvent<bool> evt)
@@ -313,24 +473,12 @@ namespace NoMorePain.Editor
             {
                 _hovered = true;
                 SetToggleVisibility();
-                UpdatePreview(evt.altKey, evt.position);
             }
-
-            private void OnPointerMove(PointerMoveEvent evt) => UpdatePreview(evt.altKey, evt.position);
 
             private void OnPointerLeave(PointerLeaveEvent evt)
             {
                 _hovered = false;
                 SetToggleVisibility();
-                HierarchyHoverPreviewWindow.HideFor(_go);
-            }
-
-            private void UpdatePreview(bool alt, Vector2 point)
-            {
-                if (alt && NMPSettings.HierarchyHoverPreview)
-                    HierarchyHoverPreviewWindow.HandleHierarchyPointer(_go, _window.position.position + point, _window);
-                else
-                    HierarchyHoverPreviewWindow.HideFor(_go);
             }
 
             private void OnPointerDown(PointerDownEvent evt)

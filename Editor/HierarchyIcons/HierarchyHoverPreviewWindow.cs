@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEditor;
+using UnityEditorInternal;
 using UnityEngine;
 
 namespace NoMorePain.Editor
@@ -13,6 +14,7 @@ namespace NoMorePain.Editor
     {
         private const float WindowW = 320f;
         private const float WindowH = 220f;
+        private const float PointerGap = 18f;
         private const float HoverHideDelay = 0.12f;
         private const float PreviewPadding = 1.18f;
 
@@ -65,11 +67,6 @@ namespace NoMorePain.Editor
             UpdatePreview(go, screenPosition, owner, true);
         }
 
-        internal static void HideFor(GameObject go)
-        {
-            if (_window != null && _window._source == go)
-                HidePreview();
-        }
 #endif
 
         private static void UpdatePreview(GameObject go, Vector2 screenPosition, EditorWindow owner, bool usePointerEvents)
@@ -91,22 +88,33 @@ namespace NoMorePain.Editor
             if (source == null) return;
 
             _lastHoverRequestTime = EditorApplication.timeSinceStartup;
+            var popupRect = ComputeWindowRect(mouseScreenPos);
 
             if (_window == null)
             {
                 _window = CreateInstance<HierarchyHoverPreviewWindow>();
                 _window.titleContent = GUIContent.none;
+                _window.minSize = popupRect.size;
+                _window.maxSize = popupRect.size;
+                _window.position = popupRect;
+                _window.SetTarget(source);
                 if (!TryShowAsTooltip(_window))
                     _window.ShowPopup();
             }
+            else
+            {
+                if (_window.position != popupRect)
+                {
+                    _window.minSize = popupRect.size;
+                    _window.maxSize = popupRect.size;
+                    _window.position = popupRect;
+                }
+                _window.SetTarget(source);
+            }
 
-            _window.minSize = new Vector2(WindowW, WindowH);
-            _window.maxSize = new Vector2(WindowW, WindowH);
-            _window.position = ComputeWindowRect(mouseScreenPos);
-            _window.SetTarget(source);
             _window.Repaint();
 
-            if (_ownerWindow != null)
+            if (!_usePointerEvents && _ownerWindow != null)
             {
                 try { _ownerWindow.Focus(); }
                 catch { /* owner may be recreated */ }
@@ -115,13 +123,20 @@ namespace NoMorePain.Editor
 
         private static Rect ComputeWindowRect(Vector2 screenPos)
         {
-            float x = screenPos.x + 18f;
-            float y = screenPos.y + 18f;
-            float maxX = Mathf.Max(0f, Screen.currentResolution.width - WindowW);
-            float maxY = Mathf.Max(0f, Screen.currentResolution.height - WindowH);
-            x = Mathf.Clamp(x, 0f, maxX);
-            y = Mathf.Clamp(y, 0f, maxY);
-            return new Rect(x, y, WindowW, WindowH);
+            var desktop = InternalEditorUtility.GetBoundsOfDesktopAtPoint(screenPos);
+            float width = Mathf.Min(WindowW, desktop.width);
+            float height = Mathf.Min(WindowH, desktop.height);
+            float x = screenPos.x + PointerGap + width <= desktop.xMax
+                ? screenPos.x + PointerGap
+                : screenPos.x - PointerGap - width;
+            float y = screenPos.y + PointerGap + height <= desktop.yMax
+                ? screenPos.y + PointerGap
+                : screenPos.y - PointerGap - height;
+            return new Rect(
+                Mathf.Clamp(x, desktop.xMin, desktop.xMax - width),
+                Mathf.Clamp(y, desktop.yMin, desktop.yMax - height),
+                width,
+                height);
         }
 
         private static bool TryShowAsTooltip(EditorWindow window)
@@ -168,8 +183,7 @@ namespace NoMorePain.Editor
 
             if (_usePointerEvents)
             {
-                if (_ownerWindow == null
-                    || EditorWindow.mouseOverWindow != _ownerWindow && EditorWindow.mouseOverWindow != _window)
+                if (_ownerWindow == null || _window._source == null || !NMPSettings.HierarchyHoverPreview)
                     HidePreview();
                 return;
             }
