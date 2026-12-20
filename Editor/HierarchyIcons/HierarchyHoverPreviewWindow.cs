@@ -19,6 +19,7 @@ namespace NoMorePain.Editor
         private static HierarchyHoverPreviewWindow _window;
         private static double _lastHoverRequestTime;
         private static EditorWindow _ownerWindow;
+        private static bool _usePointerEvents;
 
         private GameObject _source;
         private PreviewRenderUtility _preview;
@@ -51,21 +52,39 @@ namespace NoMorePain.Editor
             }
 
             if (!rowRect.Contains(evt.mousePosition)) return;
+            var mw = EditorWindow.mouseOverWindow;
+            var owner = mw != null && mw.GetType().Name == "SceneHierarchyWindow" ? mw : null;
+            UpdatePreview(go, GUIUtility.GUIToScreenPoint(evt.mousePosition), owner, false);
+        }
+
+        internal static void HideIfShown() => HidePreview();
+
+#if UNITY_6000_7_OR_NEWER
+        internal static void HandleHierarchyPointer(GameObject go, Vector2 screenPosition, EditorWindow owner)
+        {
+            UpdatePreview(go, screenPosition, owner, true);
+        }
+
+        internal static void HideFor(GameObject go)
+        {
+            if (_window != null && _window._source == go)
+                HidePreview();
+        }
+#endif
+
+        private static void UpdatePreview(GameObject go, Vector2 screenPosition, EditorWindow owner, bool usePointerEvents)
+        {
             if (!TryGetSelfMeshData(go, out _, out _))
             {
                 HidePreview();
                 return;
             }
 
-            var mw = EditorWindow.mouseOverWindow;
-            if (mw != null && mw.GetType().Name == "SceneHierarchyWindow")
-                _ownerWindow = mw;
-
-            var screenPos = GUIUtility.GUIToScreenPoint(evt.mousePosition);
-            ShowFor(go, screenPos);
+            if (owner != null)
+                _ownerWindow = owner;
+            _usePointerEvents = usePointerEvents;
+            ShowFor(go, screenPosition);
         }
-
-        internal static void HideIfShown() => HidePreview();
 
         private static void ShowFor(GameObject source, Vector2 mouseScreenPos)
         {
@@ -146,6 +165,14 @@ namespace NoMorePain.Editor
         private static void Tick()
         {
             if (_window == null) return;
+
+            if (_usePointerEvents)
+            {
+                if (_ownerWindow == null
+                    || EditorWindow.mouseOverWindow != _ownerWindow && EditorWindow.mouseOverWindow != _window)
+                    HidePreview();
+                return;
+            }
 
             // Keep hierarchy GUI active so hover state updates even without clicks.
             EditorApplication.RepaintHierarchyWindow();

@@ -53,7 +53,7 @@ namespace NoMorePain.Editor
             foreach (var go in targets)
                 _colors[GetGlobalId(go)] = color;
             SaveData();
-            EditorApplication.RepaintHierarchyWindow();
+            HierarchyIconsManager.RepaintRows();
         }
 
         internal static void ClearColor(GameObject[] targets)
@@ -61,7 +61,7 @@ namespace NoMorePain.Editor
             foreach (var go in targets)
                 _colors.Remove(GetGlobalId(go));
             SaveData();
-            EditorApplication.RepaintHierarchyWindow();
+            HierarchyIconsManager.RepaintRows();
         }
 
         private static string GetGlobalId(GameObject go) =>

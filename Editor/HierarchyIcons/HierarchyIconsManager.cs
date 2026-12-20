@@ -20,7 +20,7 @@ namespace NoMorePain.Editor
     /// Transform is always skipped. Cache clears on hierarchy change.
     /// </summary>
     [InitializeOnLoad]
-    internal static class HierarchyIconsManager
+    internal static partial class HierarchyIconsManager
     {
         // ── Layout constants ──────────────────────────────────────────────────
         private const int   MaxRightIcons = 7;
@@ -40,7 +40,11 @@ namespace NoMorePain.Editor
 #else
             EditorApplication.hierarchyWindowItemOnGUI += OnHierarchyItemGUI;
 #endif
-            EditorApplication.hierarchyChanged         += IconCache.Clear;
+            EditorApplication.hierarchyChanged += InvalidateCache;
+#if UNITY_6000_7_OR_NEWER
+            RegisterHierarchyView();
+            Undo.undoRedoPerformed += InvalidateCache;
+#endif
             // postprocessModifications fires before the new value is committed,
             // so defer the repaint one frame via delayCall.
             Undo.postprocessModifications += OnUndoModification;
@@ -48,13 +52,27 @@ namespace NoMorePain.Editor
 
         private static UndoPropertyModification[] OnUndoModification(UndoPropertyModification[] mods)
         {
-            EditorApplication.delayCall += EditorApplication.RepaintHierarchyWindow;
+            EditorApplication.delayCall += RepaintRows;
             return mods;
         }
 
         // ── Public API ────────────────────────────────────────────────────────
 
-        internal static void InvalidateCache() => IconCache.Clear();
+        internal static void InvalidateCache()
+        {
+            IconCache.Clear();
+#if UNITY_6000_7_OR_NEWER
+            RefreshViewRows();
+#endif
+        }
+
+        internal static void RepaintRows()
+        {
+#if UNITY_6000_7_OR_NEWER
+            RefreshViewRows();
+#endif
+            EditorApplication.RepaintHierarchyWindow();
+        }
 
         /// <summary>
         /// Returns the primary icon for a GameObject:
@@ -403,8 +421,13 @@ namespace NoMorePain.Editor
             bool newValue = GUI.Toggle(toggleRect, go.activeSelf, GUIContent.none);
             if (!EditorGUI.EndChangeCheck()) return;
 
-            Undo.RecordObject(go, newValue ? "Enable GameObject" : "Disable GameObject");
-            go.SetActive(newValue);
+            SetObjectActive(go, newValue);
+        }
+
+        private static void SetObjectActive(GameObject go, bool active)
+        {
+            Undo.RecordObject(go, active ? "Enable GameObject" : "Disable GameObject");
+            go.SetActive(active);
             EditorUtility.SetDirty(go);
         }
 

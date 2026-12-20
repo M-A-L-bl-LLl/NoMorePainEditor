@@ -6,6 +6,11 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
+#if UNITY_6000_7_OR_NEWER
+using Unity.Hierarchy;
+using Unity.Hierarchy.Editor;
+#endif
+
 #if UNITY_6000_5_OR_NEWER
 using HierarchyItemId = UnityEngine.EntityId;
 #else
@@ -70,12 +75,22 @@ namespace NoMorePain.Editor
             }
 
             // Fast path: overlay already attached (but keep geometry synced on resize)
-            if (_overlay != null && _overlay.parent != null)
+            if (_overlay != null && _overlay.parent != null && _hierarchyWindow != null)
             {
-                float hierarchyWidth = GetHierarchyWindowWidth();
-                _overlay.style.left  = GetOverlayLeft(hierarchyWidth);
-                _overlay.style.right = 0;
-                return;
+#if UNITY_6000_7_OR_NEWER
+                if (_hierarchyWindow is HierarchyWindow hierarchy)
+                {
+                    if (_overlay.parent == hierarchy.View?.parent)
+                        return;
+                }
+                else
+#endif
+                {
+                    float hierarchyWidth = GetHierarchyWindowWidth();
+                    _overlay.style.left  = GetOverlayLeft(hierarchyWidth);
+                    _overlay.style.right = 0;
+                    return;
+                }
             }
 
             // Find or reuse the hierarchy window reference
@@ -89,6 +104,23 @@ namespace NoMorePain.Editor
             _expandMethod          = null;
             _frameMethod           = null;
             _setSearchFilterMethod = null;
+
+#if UNITY_6000_7_OR_NEWER
+            if (_hierarchyWindow is HierarchyWindow modernHierarchy)
+            {
+                var view = modernHierarchy.View;
+                var parent = view?.parent;
+                if (parent == null)
+                    return;
+
+                _overlay = new IMGUIContainer(DrawNavbar) { name = "nmp-hierarchy-folder-navbar" };
+                _overlay.style.height = NavH;
+                _overlay.style.flexShrink = 0;
+                parent.Insert(parent.IndexOf(view), _overlay);
+                return;
+            }
+#endif
+
             // EditorStyles throws NullReferenceException (not just returns null) during early
             // editor init ? catch it and defer until styles are fully initialized.
             try
@@ -120,7 +152,13 @@ namespace NoMorePain.Editor
 
         private static EditorWindow FindHierarchyWindow()
         {
-            foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>())
+            var windows = Resources.FindObjectsOfTypeAll<EditorWindow>();
+#if UNITY_6000_7_OR_NEWER
+            foreach (var window in windows)
+                if (window is HierarchyWindow && window.rootVisualElement.panel != null)
+                    return window;
+#endif
+            foreach (var w in windows)
                 if (w.GetType().Name == "SceneHierarchyWindow") return w;
             return null;
         }
@@ -147,6 +185,10 @@ namespace NoMorePain.Editor
 
         private static float GetOverlayLeft(float hierarchyWidth)
         {
+#if UNITY_6000_7_OR_NEWER
+            if (_hierarchyWindow is HierarchyWindow)
+                return 0f;
+#endif
             // Unity replaces the full "Create" control with a compact '+' control when
             // the Hierarchy becomes narrow. Match that transition so the overlay begins
             // at the compact control's right edge instead of leaving the search field's
@@ -430,6 +472,28 @@ namespace NoMorePain.Editor
 
         private static void ExpandAndFrame(GameObject go)
         {
+#if UNITY_6000_7_OR_NEWER
+            if (_hierarchyWindow is HierarchyWindow hierarchy)
+            {
+                var view = hierarchy.View;
+                if (view?.Source != null)
+                {
+                    var node = view.Source.GetNodeFromEntityId(go.GetEntityId());
+                    if (node != HierarchyNode.Null)
+                    {
+                        view.Expand(node);
+                        view.Frame(node);
+                        view.SetSelection(node);
+                        hierarchy.UpdateEditorSelection();
+                        return;
+                    }
+                }
+
+                Selection.activeGameObject = go;
+                EditorGUIUtility.PingObject(go);
+                return;
+            }
+#endif
             Selection.activeGameObject = go;
 
             EnsureSceneHierarchyReflection();
@@ -479,6 +543,14 @@ namespace NoMorePain.Editor
         private static void SetHierarchySearch(string filter)
         {
             if (_hierarchyWindow == null) return;
+
+#if UNITY_6000_7_OR_NEWER
+            if (_hierarchyWindow is HierarchyWindow hierarchy)
+            {
+                hierarchy.SetSearchText(filter);
+                return;
+            }
+#endif
 
             if (_setSearchFilterMethod == null)
                 _setSearchFilterMethod = FindSetSearchFilterMethod(_hierarchyWindow.GetType());
