@@ -9,7 +9,7 @@ namespace NoMorePain.Editor
     /// </summary>
     internal class ComponentQuickEditWindow : EditorWindow
     {
-        private int                  _componentId;
+        [SerializeField] private Component _component;
         private UnityEditor.Editor   _editor;
         private Vector2              _scroll;
 
@@ -46,7 +46,7 @@ namespace NoMorePain.Editor
 
         private void OnGUI()
         {
-            var component = EditorUtility.InstanceIDToObject(_componentId) as Component;
+            var component = _component;
 
             if (component == null)
             {
@@ -111,7 +111,7 @@ namespace NoMorePain.Editor
         internal void SwitchTo(Component component)
         {
             DestroyEditorIfNeeded();
-            _componentId        = component.GetInstanceID();
+            _component          = component;
             _scroll             = Vector2.zero;
             _editor             = UnityEditor.Editor.CreateEditor(component);
             titleContent        = new GUIContent(

@@ -2,6 +2,12 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
+#if UNITY_6000_5_OR_NEWER
+using HierarchyItemId = UnityEngine.EntityId;
+#else
+using HierarchyItemId = System.Int32;
+#endif
+
 namespace NoMorePain.Editor
 {
     /// <summary>
@@ -29,7 +35,11 @@ namespace NoMorePain.Editor
 
         static HierarchyIconsManager()
         {
+#if UNITY_6000_5_OR_NEWER
+            EditorApplication.hierarchyWindowItemByEntityIdOnGUI += OnHierarchyItemGUI;
+#else
             EditorApplication.hierarchyWindowItemOnGUI += OnHierarchyItemGUI;
+#endif
             EditorApplication.hierarchyChanged         += IconCache.Clear;
             // postprocessModifications fires before the new value is committed,
             // so defer the repaint one frame via delayCall.
@@ -63,9 +73,13 @@ namespace NoMorePain.Editor
 
         // ── Main GUI callback ─────────────────────────────────────────────────
 
-        private static void OnHierarchyItemGUI(int instanceId, Rect rowRect)
+        private static void OnHierarchyItemGUI(HierarchyItemId itemId, Rect rowRect)
         {
-            var go = EditorUtility.InstanceIDToObject(instanceId) as GameObject;
+#if UNITY_6000_5_OR_NEWER
+            var go = EditorUtility.EntityIdToObject(itemId) as GameObject;
+#else
+            var go = EditorUtility.InstanceIDToObject(itemId) as GameObject;
+#endif
             if (go == null) return;
 
             var   globalId = GlobalObjectId.GetGlobalObjectIdSlow(go).ToString();
@@ -85,7 +99,7 @@ namespace NoMorePain.Editor
                 return;
             }
 
-            DrawNormalRow(go, instanceId, rowRect, globalId, alpha);
+            DrawNormalRow(go, itemId, rowRect, globalId, alpha);
         }
 
         private static void DrawFolderRow(GameObject go, Rect rowRect, string globalId, float alpha)
@@ -96,9 +110,9 @@ namespace NoMorePain.Editor
             DrawHighlightLabel(go, rowRect, globalId, alpha);
         }
 
-        private static void DrawNormalRow(GameObject go, int instanceId, Rect rowRect, string globalId, float alpha)
+        private static void DrawNormalRow(GameObject go, HierarchyItemId itemId, Rect rowRect, string globalId, float alpha)
         {
-            var data   = IconCache.GetOrBuild(instanceId, go);
+            var data   = IconCache.GetOrBuild(itemId, go);
             var layout = new RowLayout(go, data.RightIcons, rowRect);
 
             if (data.Primary != null && NMPSettings.HierarchyLeftIcon)
@@ -133,12 +147,12 @@ namespace NoMorePain.Editor
         private readonly struct RightIcon
         {
             public readonly GUIContent Content;
-            public readonly int        ComponentId;
+            public readonly Component  Component;
 
-            public RightIcon(Texture icon, int componentId, string tooltip)
+            public RightIcon(Texture icon, Component component, string tooltip)
             {
-                Content     = new GUIContent(string.Empty, icon, tooltip);
-                ComponentId = componentId;
+                Content   = new GUIContent(string.Empty, icon, tooltip);
+                Component = component;
             }
         }
 
@@ -185,7 +199,7 @@ namespace NoMorePain.Editor
 
         private static class IconCache
         {
-            private static readonly Dictionary<int, IconData> _items = new();
+            private static readonly Dictionary<HierarchyItemId, IconData> _items = new();
             private static Texture _folderIcon;
 
             public static Texture FolderIcon =>
@@ -193,10 +207,10 @@ namespace NoMorePain.Editor
 
             public static void Clear() => _items.Clear();
 
-            public static IconData GetOrBuild(int instanceId, GameObject go)
+            public static IconData GetOrBuild(HierarchyItemId itemId, GameObject go)
             {
-                if (!_items.TryGetValue(instanceId, out var data))
-                    _items[instanceId] = data = BuildData(go);
+                if (!_items.TryGetValue(itemId, out var data))
+                    _items[itemId] = data = BuildData(go);
                 return data;
             }
 
@@ -216,7 +230,7 @@ namespace NoMorePain.Editor
                     var icon = ResolveComponentIcon(comp);
                     if (icon == null) continue;
                     if (primary == null) primary = icon;
-                    right.Add(new RightIcon(icon, comp.GetInstanceID(), ObjectNames.GetInspectorTitle(comp)));
+                    right.Add(new RightIcon(icon, comp, ObjectNames.GetInspectorTitle(comp)));
                     if (right.Count >= MaxRightIcons) break;
                 }
 
@@ -435,7 +449,7 @@ namespace NoMorePain.Editor
 
             for (int i = 0; i < maxVisible; i++)
             {
-                var   comp      = EditorUtility.InstanceIDToObject(icons[i].ComponentId) as Component;
+                var   comp      = icons[i].Component;
                 float iconAlpha = (comp == null || IsComponentEnabled(comp)) ? alpha : alpha * DisabledAlpha;
                 var   iconRect  = new Rect(x, y, IconSize, IconSize);
                 bool  hovered   = iconRect.Contains(evt.mousePosition);

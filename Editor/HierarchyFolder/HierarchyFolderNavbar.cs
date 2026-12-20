@@ -6,6 +6,12 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
+#if UNITY_6000_5_OR_NEWER
+using HierarchyItemId = UnityEngine.EntityId;
+#else
+using HierarchyItemId = System.Int32;
+#endif
+
 namespace NoMorePain.Editor
 {
     /// <summary>
@@ -428,12 +434,16 @@ namespace NoMorePain.Editor
 
             EnsureSceneHierarchyReflection();
 
-            if (_sceneHierarchy != null)
+            if (_sceneHierarchy != null && _frameMethod != null)
             {
-                int id = go.GetInstanceID();
+#if UNITY_6000_5_OR_NEWER
+                HierarchyItemId id = go.GetEntityId();
+#else
+                HierarchyItemId id = go.GetInstanceID();
+#endif
                 try { _expandMethod?.Invoke(_sceneHierarchy, new object[] { id, true }); }
                 catch { /* ignore if unavailable */ }
-                try { _frameMethod?.Invoke(_sceneHierarchy, new object[] { id, true }); }
+                try { _frameMethod.Invoke(_sceneHierarchy, new object[] { id, true }); }
                 catch { /* ignore if unavailable */ }
             }
             else
@@ -458,10 +468,10 @@ namespace NoMorePain.Editor
             var shType = _sceneHierarchy.GetType();
             _expandMethod = shType.GetMethod("ExpandTreeViewItem",
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                null, new[] { typeof(int), typeof(bool) }, null);
+                null, new[] { typeof(HierarchyItemId), typeof(bool) }, null);
             _frameMethod = shType.GetMethod("FrameObject",
                 BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
-                null, new[] { typeof(int), typeof(bool) }, null);
+                null, new[] { typeof(HierarchyItemId), typeof(bool) }, null);
         }
 
         // -- Hierarchy search --

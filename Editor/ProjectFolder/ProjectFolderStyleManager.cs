@@ -41,7 +41,8 @@ namespace NoMorePain.Editor
 
         private static readonly Dictionary<string, Texture2D> AutoBadgeCache   = new();
         private static readonly Dictionary<string, Texture2D> ResolveIconCache = new();
-        private static readonly Dictionary<string, Texture2D> SolidTintIconCache = new();
+        private static readonly Dictionary<(Texture2D Source, string Color, bool HardAlphaMask), Texture2D>
+            SolidTintIconCache = new();
         private static readonly Dictionary<string, string[]> SubFoldersCache = new();
         private static Texture2D _defaultFolderTintSourceIcon;
         private static BadgeIconOption[] _iconOptions;
@@ -518,7 +519,7 @@ namespace NoMorePain.Editor
         {
             if (source == null) return null;
 
-            string key = source.GetInstanceID() + ":" + ColorUtility.ToHtmlStringRGBA(color) + ":" + (useHardAlphaMask ? "hard" : "soft");
+            var key = (source, ColorUtility.ToHtmlStringRGBA(color), useHardAlphaMask);
             if (SolidTintIconCache.TryGetValue(key, out var cached) && cached != null)
                 return cached;
 

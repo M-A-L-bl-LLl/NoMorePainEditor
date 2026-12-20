@@ -86,7 +86,6 @@ namespace NoMorePain.Editor
         private static Texture2D _pagerPillTexture;
         private static bool _pagerPillTextureForPro;
         private static FieldInfo _projectBrowserTreeViewRectField;
-        private static MethodInfo _projectBrowserFrameObjectMethod;
 
         private static float _leftTreeRightXEstimate = 220f;
         private static bool _hasLeftTreeRightXEstimate;
@@ -2960,16 +2959,7 @@ namespace NoMorePain.Editor
             bool favoritesOverlayActive = NMPSettings.ProjectFavoritesOverlay && (_wasAltPressed || _isEditingPageName);
             if (favoritesOverlayActive && isPersistent)
             {
-                // Frame in Project window and draw our own right-pane-only ping highlight.
-                if (TryFrameInProjectBrowser(obj))
-                {
-                    StartRightPanePing(obj);
-                    _overlay?.MarkDirtyRepaint();
-                    _projectWindow?.Repaint();
-                    return;
-                }
-
-                // Fallback: focus/frame in project and still trigger right-only highlight.
+                // Frame the asset and draw our own right-pane-only ping highlight.
                 ProjectWindowUtil.ShowCreatedAsset(obj);
                 StartRightPanePing(obj);
                 _overlay?.MarkDirtyRepaint();
@@ -2995,52 +2985,6 @@ namespace NoMorePain.Editor
             FocusItem(item);
             if (!AssetDatabase.OpenAsset(obj))
                 EditorGUIUtility.PingObject(obj);
-        }
-
-        private static bool TryFrameInProjectBrowser(UnityEngine.Object obj)
-        {
-            if (obj == null)
-                return false;
-
-            try
-            {
-                var projectBrowserType = typeof(EditorWindow).Assembly.GetType("UnityEditor.ProjectBrowser");
-                if (projectBrowserType == null)
-                    return false;
-
-                if (_projectBrowserFrameObjectMethod == null || _projectBrowserFrameObjectMethod.DeclaringType != projectBrowserType)
-                {
-                    _projectBrowserFrameObjectMethod =
-                        projectBrowserType.GetMethod(
-                            "FrameObjectInProjectWindow",
-                            ProjectBrowserBindingFlags,
-                            null,
-                            new[] { typeof(int), typeof(bool) },
-                            null)
-                        ?? projectBrowserType.GetMethod(
-                            "FrameObjectInProjectWindow",
-                            ProjectBrowserBindingFlags,
-                            null,
-                            new[] { typeof(int) },
-                            null);
-                }
-
-                if (_projectBrowserFrameObjectMethod == null)
-                    return false;
-
-                int instanceId = obj.GetInstanceID();
-                var parameters = _projectBrowserFrameObjectMethod.GetParameters();
-                if (parameters.Length == 2)
-                    _projectBrowserFrameObjectMethod.Invoke(null, new object[] { instanceId, true });
-                else
-                    _projectBrowserFrameObjectMethod.Invoke(null, new object[] { instanceId });
-
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
         }
 
         private static void StartRightPanePing(UnityEngine.Object obj)
