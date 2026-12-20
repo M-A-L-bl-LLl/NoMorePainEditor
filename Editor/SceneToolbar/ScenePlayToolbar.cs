@@ -17,7 +17,7 @@ using System.Reflection;
 namespace NoMorePain.Editor
 {
     /// <summary>
-    /// Adds a Scene List selector immediately before Unity's Play Mode controls.
+    /// Adds a Scene List selector beside Unity's Play Mode controls.
     /// A scene can be locked for an explicit Play Mode launch while regular Play uses the active scene.
     /// </summary>
     [InitializeOnLoad]
@@ -31,6 +31,7 @@ namespace NoMorePain.Editor
 
 #if UNITY_6000_7_OR_NEWER
         private const string MainToolbarPath = "No More Pain/Scene Toolbar";
+        private static double _mainToolbarPinDeadline;
 #else
         private static readonly Type ToolbarType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.Toolbar");
         private static readonly FieldInfo ToolbarRootField = FindField(ToolbarType, "m_Root");
@@ -72,7 +73,9 @@ namespace NoMorePain.Editor
             _selectedGuid = EditorPrefs.GetString(SelectedSceneKey, string.Empty);
             _favoriteGuids = LoadFavorites();
 
-#if !UNITY_6000_7_OR_NEWER
+#if UNITY_6000_7_OR_NEWER
+            ScheduleMainToolbarPin();
+#else
             EditorApplication.update += EnsureToolbar;
 #endif
             EditorBuildSettings.sceneListChanged += OnSceneListChanged;
@@ -189,13 +192,51 @@ namespace NoMorePain.Editor
         }
 
 #if UNITY_6000_7_OR_NEWER
-        [MainToolbarElement(MainToolbarPath, defaultDockPosition = MainToolbarDockPosition.Middle, defaultDockIndex = 0)]
+        private static string MainToolbarPinnedKey => PreferencePrefix + ".MainToolbarPinned";
+
+        [MainToolbarElement(MainToolbarPath, defaultDockPosition = MainToolbarDockPosition.Middle, defaultDockIndex = 101)]
         private static MainToolbarElement CreateMainToolbarElement()
         {
             return new MainToolbarCustomElement(() => _toolbarElement = CreateToolbarContainer())
             {
                 displayed = NMPSettings.ScenePlayToolbar
             };
+        }
+
+        private static void ScheduleMainToolbarPin()
+        {
+            EditorApplication.update -= PinMainToolbarOnce;
+            if (Application.isBatchMode || !NMPSettings.ScenePlayToolbar || EditorPrefs.GetBool(MainToolbarPinnedKey, false))
+                return;
+
+            _mainToolbarPinDeadline = 0;
+            EditorApplication.update += PinMainToolbarOnce;
+        }
+
+        private static void PinMainToolbarOnce()
+        {
+            // Start the retry window when the editor begins processing update events.
+            if (_mainToolbarPinDeadline == 0)
+                _mainToolbarPinDeadline = EditorApplication.timeSinceStartup + 10;
+
+            if (!NMPSettings.ScenePlayToolbar || EditorApplication.timeSinceStartup >= _mainToolbarPinDeadline)
+            {
+                EditorApplication.update -= PinMainToolbarOnce;
+                return;
+            }
+
+            foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
+            {
+                if (!window.TryGetOverlay(MainToolbarPath, out var overlay))
+                    continue;
+
+                if (!overlay.displayed)
+                    overlay.displayed = true;
+
+                EditorPrefs.SetBool(MainToolbarPinnedKey, true);
+                EditorApplication.update -= PinMainToolbarOnce;
+                return;
+            }
         }
 
         internal static void OpenToolbarPicker()
@@ -261,7 +302,10 @@ namespace NoMorePain.Editor
         {
 #if UNITY_6000_7_OR_NEWER
             if (NMPSettings.ScenePlayToolbar)
+            {
                 RefreshSelection();
+                ScheduleMainToolbarPin();
+            }
             else
                 DisableToolbar();
 
