@@ -51,7 +51,7 @@
 - Данные сохраняются в `ProjectSettings/NoMorePainFolders.json`
 
 #### 🧭 Hierarchy — Folder Navbar
-Панель быстрого перехода между папками-секциями. В Unity 6.7 она расположена под строкой поиска Hierarchy.
+Панель быстрого перехода между папками-секциями в строке поиска Hierarchy.
 Включает кнопку поиска и адаптивное поведение при узкой ширине окна.
 
 #### 👀 Hierarchy — Hover Preview (Alt)
@@ -226,7 +226,7 @@ Creates visual folders in the hierarchy.
 - Data is saved to `ProjectSettings/NoMorePainFolders.json`
 
 #### 🧭 Hierarchy — Folder Navbar
-Jump between folder sections from the Hierarchy. In Unity 6.7, the folder navigation bar sits below the search field.
+Jump between folder sections from the Hierarchy search bar.
 Includes search button integration and adaptive behavior in narrow layouts.
 
 #### 👀 Hierarchy — Hover Preview (Alt)

@@ -55,12 +55,15 @@ namespace NoMorePain.Editor
 
         private sealed class ViewRow
         {
+            private const float ActiveToggleSlotWidth = 18f;
+
             private readonly HierarchyWindow _window;
             private readonly HierarchyView _view;
             private readonly HierarchyViewItem _item;
             private readonly GameObject _go;
             private readonly StyleBackground _nativeIcon;
             private readonly StyleEnum<FontStyle> _nativeFont;
+            private readonly StyleLength _nativePaddingLeft;
             private readonly VisualElement _decoration;
             private readonly Toggle _active;
             private readonly VisualElement _right;
@@ -82,6 +85,7 @@ namespace NoMorePain.Editor
                 _go = go;
                 _nativeIcon = item.Icon.style.backgroundImage;
                 _nativeFont = item.Name.style.unityFontStyleAndWeight;
+                _nativePaddingLeft = item.style.paddingLeft;
 
                 _decoration = new VisualElement { name = "nmp-hierarchy-decoration", pickingMode = PickingMode.Ignore };
                 _decoration.style.position = Position.Absolute;
@@ -90,11 +94,13 @@ namespace NoMorePain.Editor
                 item.Insert(0, _decoration);
 
                 _active = new Toggle { name = "nmp-hierarchy-active", tooltip = "Toggle GameObject active" };
-                _active.style.marginTop = _active.style.marginBottom = 0;
-                _active.style.marginLeft = _active.style.marginRight = 2;
-                _active.style.alignSelf = Align.Center;
+                _active.style.position = Position.Absolute;
+                _active.style.left = 1f;
+                _active.style.top = 2f;
+                _active.style.width = ActiveToggleSlotWidth - 2f;
+                _active.style.marginTop = _active.style.marginBottom = _active.style.marginLeft = _active.style.marginRight = 0;
                 _active.RegisterValueChangedCallback(OnActiveChanged);
-                item.LeftCustomContainer.Add(_active);
+                item.Add(_active);
 
                 _right = new VisualElement { name = "nmp-hierarchy-right", pickingMode = PickingMode.Ignore };
                 _right.style.position = Position.Absolute;
@@ -111,6 +117,7 @@ namespace NoMorePain.Editor
                 item.Add(_right);
 
                 item.RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);
+                item.Name.RegisterCallback<GeometryChangedEvent>(OnGeometryChanged);
                 item.RegisterCallback<PointerEnterEvent>(OnPointerEnter);
                 item.RegisterCallback<PointerMoveEvent>(OnPointerMove);
                 item.RegisterCallback<PointerLeaveEvent>(OnPointerLeave);
@@ -143,7 +150,9 @@ namespace NoMorePain.Editor
                 _decoration.MarkDirtyRepaint();
 
                 _active.SetValueWithoutNotify(_go.activeSelf);
-                _active.style.display = NMPSettings.HierarchyActiveToggle ? DisplayStyle.Flex : DisplayStyle.None;
+                bool showActivation = NMPSettings.HierarchyActiveToggle;
+                _item.style.paddingLeft = showActivation ? new StyleLength(ActiveToggleSlotWidth) : _nativePaddingLeft;
+                _active.style.display = showActivation ? DisplayStyle.Flex : DisplayStyle.None;
                 SetToggleVisibility();
                 _icons = data.RightIcons;
                 _tag.text = _go.CompareTag("Untagged") ? string.Empty : _go.tag;
@@ -165,12 +174,14 @@ namespace NoMorePain.Editor
             internal void Unbind()
             {
                 _item.UnregisterCallback<GeometryChangedEvent>(OnGeometryChanged);
+                _item.Name.UnregisterCallback<GeometryChangedEvent>(OnGeometryChanged);
                 _item.UnregisterCallback<PointerEnterEvent>(OnPointerEnter);
                 _item.UnregisterCallback<PointerMoveEvent>(OnPointerMove);
                 _item.UnregisterCallback<PointerLeaveEvent>(OnPointerLeave);
                 _item.UnregisterCallback<PointerDownEvent>(OnPointerDown, TrickleDown.TrickleDown);
                 _item.Icon.style.backgroundImage = _nativeIcon;
                 _item.Name.style.unityFontStyleAndWeight = _nativeFont;
+                _item.style.paddingLeft = _nativePaddingLeft;
                 _decoration.RemoveFromHierarchy();
                 _right.RemoveFromHierarchy();
                 _active.RemoveFromHierarchy();

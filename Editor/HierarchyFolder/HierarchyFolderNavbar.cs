@@ -28,6 +28,9 @@ namespace NoMorePain.Editor
     internal static class HierarchyFolderNavbar
     {
         private const float NavH = 22f;
+#if UNITY_6000_7_OR_NEWER
+        private const string SearchHostName = "SearchFieldElement";
+#endif
 
         // -- Folder cache --
 
@@ -78,9 +81,9 @@ namespace NoMorePain.Editor
             if (_overlay != null && _overlay.parent != null && _hierarchyWindow != null)
             {
 #if UNITY_6000_7_OR_NEWER
-                if (_hierarchyWindow is HierarchyWindow hierarchy)
+                if (_hierarchyWindow is HierarchyWindow)
                 {
-                    if (_overlay.parent == hierarchy.View?.parent)
+                    if (_overlay.parent.name == SearchHostName && _overlay.parent.panel != null)
                         return;
                 }
                 else
@@ -108,15 +111,20 @@ namespace NoMorePain.Editor
 #if UNITY_6000_7_OR_NEWER
             if (_hierarchyWindow is HierarchyWindow modernHierarchy)
             {
-                var view = modernHierarchy.View;
-                var parent = view?.parent;
-                if (parent == null)
+                var searchHost = modernHierarchy.rootVisualElement.Q<VisualElement>(SearchHostName);
+                if (searchHost == null)
                     return;
 
-                _overlay = new IMGUIContainer(DrawNavbar) { name = "nmp-hierarchy-folder-navbar" };
+                _overlay = new IMGUIContainer(DrawNavbar)
+                {
+                    name = "nmp-hierarchy-folder-navbar",
+                    pickingMode = PickingMode.Position
+                };
+                _overlay.style.position = Position.Absolute;
+                _overlay.style.left = _overlay.style.right = 0f;
+                _overlay.style.top = 2f;
                 _overlay.style.height = NavH;
-                _overlay.style.flexShrink = 0;
-                parent.Insert(parent.IndexOf(view), _overlay);
+                searchHost.Add(_overlay);
                 return;
             }
 #endif
@@ -185,10 +193,6 @@ namespace NoMorePain.Editor
 
         private static float GetOverlayLeft(float hierarchyWidth)
         {
-#if UNITY_6000_7_OR_NEWER
-            if (_hierarchyWindow is HierarchyWindow)
-                return 0f;
-#endif
             // Unity replaces the full "Create" control with a compact '+' control when
             // the Hierarchy becomes narrow. Match that transition so the overlay begins
             // at the compact control's right edge instead of leaving the search field's
@@ -203,6 +207,17 @@ namespace NoMorePain.Editor
             float compactLeft = Mathf.Min(_createBtnW, compactCreateRight);
             return Mathf.Max(0f, Mathf.Lerp(_createBtnW, compactLeft, compactT));
         }
+
+        private static float GetNavbarWidth()
+        {
+#if UNITY_6000_7_OR_NEWER
+            if (_hierarchyWindow is HierarchyWindow)
+                return _overlay.contentRect.width;
+#endif
+            float width = GetHierarchyWindowWidth();
+            return Mathf.Max(0f, width - GetOverlayLeft(width));
+        }
+
         // -- IMGUI --
 
         private static void DrawNavbar()
@@ -216,13 +231,10 @@ namespace NoMorePain.Editor
 
             if (_dirty) Refresh();
 
-            // Determine width based on the Hierarchy window size (overlay is drawn on top of it)
-            float baseWidth = GetHierarchyWindowWidth();
-            // The overlay is positioned to the right of the native Create button.
-            // Use that region width directly for both masking and content.
-            float overlayLeft  = GetOverlayLeft(baseWidth);
-            float overlayWidth = Mathf.Max(0f, baseWidth - overlayLeft);
-            float width        = overlayWidth;
+            float width = GetNavbarWidth();
+            if (!(width > 0f))
+                return;
+
             float inlineFieldWidth = width - NavH - 6f;
             bool canInlineSearch = inlineFieldWidth >= 70f;
             if (_searchMode && !canInlineSearch)
@@ -230,7 +242,7 @@ namespace NoMorePain.Editor
                 _searchMode = false;
                 _searchJustOpened = false;
             }
-            var   full  = new Rect(0, 0, overlayWidth, NavH);
+            var   full  = new Rect(0, 0, width, NavH);
 
             // Standard Unity toolbar background
             if (Event.current.type == EventType.Repaint)
@@ -243,7 +255,7 @@ namespace NoMorePain.Editor
             var toolbarBg = EditorGUIUtility.isProSkin
                 ? new Color(0.22f, 0.22f, 0.22f, 1f)
                 : new Color(0.76f, 0.76f, 0.76f, 1f);
-            EditorGUI.DrawRect(new Rect(0, 0, overlayWidth, NavH), toolbarBg);
+            EditorGUI.DrawRect(full, toolbarBg);
 
             // Vertical edge separators to clearly delimit the folder-toolbar zone.
             var edgeColor = EditorGUIUtility.isProSkin
