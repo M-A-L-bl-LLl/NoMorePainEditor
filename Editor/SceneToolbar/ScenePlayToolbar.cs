@@ -2,12 +2,17 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
+
+#if UNITY_6000_7_OR_NEWER
+using UnityEditor.Toolbars;
+#else
+using System.Reflection;
+#endif
 
 namespace NoMorePain.Editor
 {
@@ -24,15 +29,19 @@ namespace NoMorePain.Editor
         private const float LockedPlayButtonWidth = 34f;
         private const float ToolbarControlGap = 2f;
 
+#if UNITY_6000_7_OR_NEWER
+        private const string MainToolbarPath = "No More Pain/Scene Toolbar";
+#else
         private static readonly Type ToolbarType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.Toolbar");
         private static readonly FieldInfo ToolbarRootField = FindField(ToolbarType, "m_Root");
+        private static bool _disabledStateApplied;
+#endif
 
         private static IMGUIContainer _toolbarElement;
         private static string _selectedGuid;
         private static HashSet<string> _favoriteGuids;
         private static SceneAsset _selectedSceneAsset;
         private static EditorWindow _sceneListPopupWindow;
-        private static bool _disabledStateApplied;
 
         [Serializable]
         private sealed class FavoriteData
@@ -63,7 +72,9 @@ namespace NoMorePain.Editor
             _selectedGuid = EditorPrefs.GetString(SelectedSceneKey, string.Empty);
             _favoriteGuids = LoadFavorites();
 
-            EditorApplication.update += OnEditorUpdate;
+#if !UNITY_6000_7_OR_NEWER
+            EditorApplication.update += EnsureToolbar;
+#endif
             EditorBuildSettings.sceneListChanged += OnSceneListChanged;
             EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
             EditorApplication.delayCall += Initialize;
@@ -136,15 +147,12 @@ namespace NoMorePain.Editor
                 return;
             }
 
+#if !UNITY_6000_7_OR_NEWER
             _disabledStateApplied = false;
+#endif
             RefreshSelection();
             if (!EditorApplication.isPlayingOrWillChangePlaymode)
                 ClearPlayModeStartScene();
-        }
-
-        private static void OnEditorUpdate()
-        {
-            EnsureToolbar();
         }
 
         private static void OnSceneListChanged()
@@ -180,6 +188,21 @@ namespace NoMorePain.Editor
             RepaintToolbar();
         }
 
+#if UNITY_6000_7_OR_NEWER
+        [MainToolbarElement(MainToolbarPath, defaultDockPosition = MainToolbarDockPosition.Middle, defaultDockIndex = 0)]
+        private static MainToolbarElement CreateMainToolbarElement()
+        {
+            return new MainToolbarCustomElement(() => _toolbarElement = CreateToolbarContainer())
+            {
+                displayed = NMPSettings.ScenePlayToolbar
+            };
+        }
+
+        internal static void OpenToolbarPicker()
+        {
+            MainToolbar.OpenMainToolbarPicker(MainToolbar.PickerMode.ToolbarElements, "Scene Toolbar");
+        }
+#else
         private static void EnsureToolbar()
         {
             if (!NMPSettings.ScenePlayToolbar)
@@ -212,24 +235,38 @@ namespace NoMorePain.Editor
             if (staleElement != null)
                 staleElement.RemoveFromHierarchy();
 
-            _toolbarElement = new IMGUIContainer(DrawToolbar)
+            _toolbarElement = CreateToolbarContainer();
+            playModeZone.Insert(0, _toolbarElement);
+        }
+#endif
+
+        private static IMGUIContainer CreateToolbarContainer()
+        {
+            var element = new IMGUIContainer(DrawToolbar)
             {
                 name = ToolbarElementName,
                 pickingMode = PickingMode.Position
             };
-            _toolbarElement.style.width = ToolbarWidth;
-            _toolbarElement.style.minWidth = ToolbarWidth;
-            _toolbarElement.style.maxWidth = ToolbarWidth;
-            _toolbarElement.style.height = ToolbarHeight;
-            _toolbarElement.style.marginRight = 4f;
-            _toolbarElement.style.flexShrink = 0f;
-            _toolbarElement.style.alignSelf = Align.Center;
-
-            playModeZone.Insert(0, _toolbarElement);
+            element.style.width = ToolbarWidth;
+            element.style.minWidth = ToolbarWidth;
+            element.style.maxWidth = ToolbarWidth;
+            element.style.height = ToolbarHeight;
+            element.style.marginRight = 4f;
+            element.style.flexShrink = 0f;
+            element.style.alignSelf = Align.Center;
+            return element;
         }
 
         internal static void RefreshEnabledState()
         {
+#if UNITY_6000_7_OR_NEWER
+            if (NMPSettings.ScenePlayToolbar)
+                RefreshSelection();
+            else
+                DisableToolbar();
+
+            MainToolbar.Refresh(MainToolbarPath);
+#else
             _disabledStateApplied = false;
             if (NMPSettings.ScenePlayToolbar)
                 EnsureToolbar();
@@ -237,6 +274,7 @@ namespace NoMorePain.Editor
                 DisableToolbar();
 
             RepaintToolbar();
+#endif
         }
 
         private static void DisableToolbar()
@@ -248,6 +286,7 @@ namespace NoMorePain.Editor
                 popup.Close();
             }
 
+#if !UNITY_6000_7_OR_NEWER
             if (_toolbarElement != null)
             {
                 _toolbarElement.RemoveFromHierarchy();
@@ -265,8 +304,9 @@ namespace NoMorePain.Editor
                 }
             }
 
-            ClearPlayModeStartScene();
             _disabledStateApplied = true;
+#endif
+            ClearPlayModeStartScene();
         }
 
         private static void DrawToolbar()
@@ -618,6 +658,7 @@ namespace NoMorePain.Editor
             _toolbarElement?.MarkDirtyRepaint();
         }
 
+#if !UNITY_6000_7_OR_NEWER
         private static FieldInfo FindField(Type type, string name)
         {
             while (type != null)
@@ -633,6 +674,7 @@ namespace NoMorePain.Editor
 
             return null;
         }
+#endif
 
         private sealed class SceneListPopup : PopupWindowContent
         {

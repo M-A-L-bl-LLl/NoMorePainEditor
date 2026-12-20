@@ -119,6 +119,13 @@ namespace NoMorePain.Editor
                 RepaintAllInspectors();
             }
 
+#if UNITY_6000_7_OR_NEWER
+            using (new EditorGUI.DisabledScope(!NMPSettings.ScenePlayToolbar))
+            {
+                if (GUILayout.Button("Add Scene Toolbar…", EditorStyles.miniButton))
+                    ScenePlayToolbar.OpenToolbarPicker();
+            }
+#endif
             EditorGUILayout.Space(8f);
         }
 

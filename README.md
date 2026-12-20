@@ -102,6 +102,7 @@
 #### 🎬 Scene Toolbar — выбор и запуск сцен
 Панель выбора сцен слева от стандартных кнопок Play Mode.
 
+- В Unity 6.7 и новее откройте `Tools → No More Pain → Settings → Add Scene Toolbar…` и закрепите **Scene Toolbar** в списке Unity
 - Нажмите на название сцены, чтобы открыть выпадающее окно под панелью
 - Сцены берутся из активного `Scene List`
 - Обычный клик по сцене открывает её в редакторе
@@ -276,6 +277,7 @@ Data is saved to `ProjectSettings/NoMorePainProjectFavorites.json`.
 #### 🎬 Scene Toolbar — Scene Selection and Launch
 A scene selector placed to the left of Unity's standard Play Mode controls.
 
+- On Unity 6.7 and later, open `Tools → No More Pain → Settings → Add Scene Toolbar…` and pin **Scene Toolbar** in Unity's picker
 - Click the scene name to open the dropdown directly below the toolbar
 - Scenes are read from the active `Scene List`
 - Click a scene to open it in the Editor
