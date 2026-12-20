@@ -100,7 +100,7 @@
 Данные сохраняются в `ProjectSettings/NoMorePainProjectFavorites.json`.
 
 #### 🎬 Scene Toolbar — выбор и запуск сцен
-Панель выбора сцен рядом со стандартными кнопками Play Mode.
+Панель выбора сцен слева от стандартных кнопок Play Mode.
 
 - В Unity 6.7 и новее панель появляется автоматически при первом запуске в проекте. Если вы её скрыли, вернуть панель можно через `Tools → No More Pain → Settings → Add Scene Toolbar…`
 - Нажмите на название сцены, чтобы открыть выпадающее окно под панелью
@@ -275,7 +275,7 @@ A favorites panel over the left pane of the Project window: hold **Alt** — the
 Data is saved to `ProjectSettings/NoMorePainProjectFavorites.json`.
 
 #### 🎬 Scene Toolbar — Scene Selection and Launch
-A scene selector next to Unity's standard Play Mode controls.
+A scene selector to the left of Unity's standard Play Mode controls.
 
 - On Unity 6.7 and later, the panel appears automatically the first time you open the project. If you hide it, you can bring it back via `Tools → No More Pain → Settings → Add Scene Toolbar…`
 - Click the scene name to open the dropdown directly below the toolbar

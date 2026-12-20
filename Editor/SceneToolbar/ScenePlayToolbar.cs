@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -9,9 +10,8 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
 
 #if UNITY_6000_7_OR_NEWER
+using UnityEditor.Overlays;
 using UnityEditor.Toolbars;
-#else
-using System.Reflection;
 #endif
 
 namespace NoMorePain.Editor
@@ -31,7 +31,8 @@ namespace NoMorePain.Editor
 
 #if UNITY_6000_7_OR_NEWER
         private const string MainToolbarPath = "No More Pain/Scene Toolbar";
-        private static double _mainToolbarPinDeadline;
+        private const string PlayModeToolbarPath = "Play Mode Controls";
+        private static double _mainToolbarSetupDeadline;
 #else
         private static readonly Type ToolbarType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.Toolbar");
         private static readonly FieldInfo ToolbarRootField = FindField(ToolbarType, "m_Root");
@@ -74,7 +75,7 @@ namespace NoMorePain.Editor
             _favoriteGuids = LoadFavorites();
 
 #if UNITY_6000_7_OR_NEWER
-            ScheduleMainToolbarPin();
+            ScheduleMainToolbarSetup();
 #else
             EditorApplication.update += EnsureToolbar;
 #endif
@@ -193,6 +194,7 @@ namespace NoMorePain.Editor
 
 #if UNITY_6000_7_OR_NEWER
         private static string MainToolbarPinnedKey => PreferencePrefix + ".MainToolbarPinned";
+        private static string MainToolbarPlacementKey => PreferencePrefix + ".MainToolbarLeftOfPlay";
 
         [MainToolbarElement(MainToolbarPath, defaultDockPosition = MainToolbarDockPosition.Middle, defaultDockIndex = 101)]
         private static MainToolbarElement CreateMainToolbarElement()
@@ -203,38 +205,78 @@ namespace NoMorePain.Editor
             };
         }
 
-        private static void ScheduleMainToolbarPin()
+        private static void ScheduleMainToolbarSetup()
         {
-            EditorApplication.update -= PinMainToolbarOnce;
-            if (Application.isBatchMode || !NMPSettings.ScenePlayToolbar || EditorPrefs.GetBool(MainToolbarPinnedKey, false))
+            EditorApplication.update -= SetUpMainToolbarOnce;
+            if (Application.isBatchMode || !NMPSettings.ScenePlayToolbar)
                 return;
 
-            _mainToolbarPinDeadline = 0;
-            EditorApplication.update += PinMainToolbarOnce;
+            if (EditorPrefs.GetBool(MainToolbarPinnedKey, false) && EditorPrefs.GetBool(MainToolbarPlacementKey, false))
+                return;
+
+            _mainToolbarSetupDeadline = 0;
+            EditorApplication.update += SetUpMainToolbarOnce;
         }
 
-        private static void PinMainToolbarOnce()
+        private static void SetUpMainToolbarOnce()
         {
             // Start the retry window when the editor begins processing update events.
-            if (_mainToolbarPinDeadline == 0)
-                _mainToolbarPinDeadline = EditorApplication.timeSinceStartup + 10;
+            if (_mainToolbarSetupDeadline == 0)
+                _mainToolbarSetupDeadline = EditorApplication.timeSinceStartup + 10;
 
-            if (!NMPSettings.ScenePlayToolbar || EditorApplication.timeSinceStartup >= _mainToolbarPinDeadline)
+            if (!NMPSettings.ScenePlayToolbar || EditorApplication.timeSinceStartup >= _mainToolbarSetupDeadline)
             {
-                EditorApplication.update -= PinMainToolbarOnce;
+                EditorApplication.update -= SetUpMainToolbarOnce;
                 return;
             }
 
             foreach (var window in Resources.FindObjectsOfTypeAll<EditorWindow>())
             {
-                if (!window.TryGetOverlay(MainToolbarPath, out var overlay))
+                if (!window.TryGetOverlay(MainToolbarPath, out var overlay)
+                    || !window.TryGetOverlay(PlayModeToolbarPath, out var playControls))
                     continue;
 
-                if (!overlay.displayed)
-                    overlay.displayed = true;
+                var sceneElement = overlay.rootVisualElement;
+                var playElement = playControls.rootVisualElement;
+                var toolbarSection = playElement.parent;
+                if (toolbarSection == null || sceneElement.parent == null)
+                    continue;
 
-                EditorPrefs.SetBool(MainToolbarPinnedKey, true);
-                EditorApplication.update -= PinMainToolbarOnce;
+                EditorApplication.update -= SetUpMainToolbarOnce;
+
+                if (!EditorPrefs.GetBool(MainToolbarPlacementKey, false))
+                {
+                    // Move the default slot on the right. Layouts customized elsewhere stay as set.
+                    if (sceneElement.parent == toolbarSection
+                        && toolbarSection.IndexOf(sceneElement) == toolbarSection.IndexOf(playElement) + 1)
+                    {
+                        // Unity 6.7 exposes registration and visibility, but its relative docking API is internal.
+                        var dockBefore = typeof(Overlay).GetMethod(
+                            "DockBefore", BindingFlags.Instance | BindingFlags.NonPublic,
+                            null, new[] { typeof(Overlay) }, null);
+                        bool wasDisplayed = overlay.displayed;
+                        if (dockBefore?.Invoke(overlay, new object[] { playControls }) is true)
+                        {
+                            if (overlay.displayed != wasDisplayed)
+                                overlay.displayed = wasDisplayed;
+
+                            EditorPrefs.SetBool(MainToolbarPlacementKey, true);
+                        }
+                    }
+                    else
+                    {
+                        EditorPrefs.SetBool(MainToolbarPlacementKey, true);
+                    }
+                }
+
+                if (!EditorPrefs.GetBool(MainToolbarPinnedKey, false))
+                {
+                    if (!overlay.displayed)
+                        overlay.displayed = true;
+
+                    EditorPrefs.SetBool(MainToolbarPinnedKey, true);
+                }
+
                 return;
             }
         }
@@ -304,7 +346,7 @@ namespace NoMorePain.Editor
             if (NMPSettings.ScenePlayToolbar)
             {
                 RefreshSelection();
-                ScheduleMainToolbarPin();
+                ScheduleMainToolbarSetup();
             }
             else
                 DisableToolbar();
